@@ -31,13 +31,18 @@ def parse_xml(x):
     rows, names = {}, {}
     for i, r in enumerate(re.findall(r"<ROW>(.*?)</ROW>", x, re.S)):
         code = tag(r, "編號") or tag(r, "科目編號") or tag(r, "會計科目")
+        if not code:
+            continue
         rows[code] = {
             "mA": num(tag(r, "本月份實際數")), "mB": num(tag(r, "本月份預算數")),
             "yA": num(tag(r, "本年度截至本月份實際數")), "yB": num(tag(r, "本年度截至本月份預算數")),
             "ann": num(tag(r, "本年度法定預算數")), "amt": num(tag(r, "金額")),
         }
-        if tag(r, "科目"):
-            names[code] = (tag(r, "科目"), int(tag(r, "LEVEL")), tag(r, "BOLD") == "1", i)
+        subj = tag(r, "科目")
+        if subj:
+            lv_raw = tag(r, "LEVEL")
+            lv = int(lv_raw) if lv_raw and lv_raw.isdigit() else 0
+            names[code] = (subj, lv, tag(r, "BOLD") == "1", i)
     return rows, names
 
 
@@ -50,6 +55,8 @@ def build(files):
         rows, nm = parse_xml(files[key])
         names[kind].update(nm)
         (is_by_month if kind == "IS" else bs_by_month)[ym] = rows
+    if not is_by_month or not bs_by_month:
+        raise ValueError("ZIP 中缺少損益表（IS）或資產負債表（BS）XML")
     prev = {}
     for ym in sorted(is_by_month):
         rows = is_by_month[ym]
@@ -78,11 +85,13 @@ def build(files):
 
 
 def main():
-    z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(URL, timeout=120).read()))
-    files = {m.group(1): z.read(n).decode("utf-8") for n in z.namelist() if (m := re.fullmatch(r"(\d{5}(?:IS|BS))\.xml", n))}
+    with urllib.request.urlopen(URL, timeout=120) as resp:
+        raw = resp.read()
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        files = {m.group(1): z.read(n).decode("utf-8") for n in z.namelist() if (m := re.fullmatch(r"(\d{5}(?:IS|BS))\.xml", n))}
     data = build(files)
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{") + "\n")
+    OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{") + "\n", encoding="utf-8")
     pt = next(r for r in data["is"] if r["code"] == "64")
     print(data["latest"], "稅前累計", pt["yA"], "預算", pt["yB"], "BS", data["bs_date"], len(data["bs"]))
 

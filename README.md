@@ -46,7 +46,13 @@
 
 | 檔案 | 用途 |
 | --- | --- |
-| `index.html` | 整份儀錶板（版面、樣式、資料、繪圖邏輯全在同一檔） |
+| `index.html` | 語意化 HTML5 儀錶板結構（無 JS 備援值完整保留） |
+| `assets/styles.css` | 設計系統樣式表（編輯財經視覺、響應式、列印樣式） |
+| `assets/static-data.js` | 靜態預／決算資料常數（`DATA`、`TARIFF`、`FIN`、`PROFIT_TREND`、`POWER_FLOW`、`UNIT_COST`、`EXTRA`、`GAS_CONTRACT_BUDGET`） |
+| `assets/calculations.js` | 純函式財經計算與格式化核心（瀏覽器與 Node.js 共用，可單元測試） |
+| `assets/charts.js` | Chart.js 主題設定與具 dirty-tracking 快取之延遲繪圖管理器 |
+| `assets/app.js` | 分頁路由（含 `#view=solvency`）、試算器、明細表與非同步 `data/*.json` 控制器 |
+| `tests/calculations.test.js` | Node.js 自動化單元測試（`node --test tests/calculations.test.js`） |
 | `chart.umd.min.js` | Chart.js 4.4.4 自架副本，**不從 CDN 載入** |
 | `og-preview.png` | 1200×630 社群預覽卡（LINE / Telegram 分享用） |
 | `台電101-113火力發電化石燃料耗用量及單價.xlsx` | 101–113 年原始彙整表 |
@@ -67,9 +73,9 @@
 
 ## 資料更新流程
 
-1. 新年度決算／預算書發布後，改 `index.html` 內 `const DATA`（燃料量價）、
-   `const TARIFF`（電價與每度成本）、`const FIN`（淨利、累積虧損、長債、碳費預算）
-   與 `const EXTRA`（購電結構、逐月氣價、發購電結構）四個資料物件。
+1. 新年度決算／預算書發布後，改 `assets/static-data.js` 內 `DATA`（燃料量價）、
+   `TARIFF`（電價與每度成本）、`FIN`（淨利、累積虧損、長債、碳費預算）
+   與 `EXTRA`（購電結構、逐月氣價、發購電結構）四個資料物件，並執行 `node --test tests/calculations.test.js` 驗證對帳。
 2. **KPI 卡片與電價表都由資料自動算**（`renderKpis()` / `renderTariffTable()`）。
    HTML 裡仍留著一組靜態數字，但只是 JS 未執行時的備援，載入後會被覆寫 ——
    改資料時不必再手改 KPI，只要確認備援值沒有離譜到會誤導（無 JS 環境）。

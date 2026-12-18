@@ -24,15 +24,17 @@ SERIES = [
 
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    return urllib.request.urlopen(req, timeout=60).read()
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return resp.read()
 
 
 def xlsx_rows(data, sheet):
     """回傳 [[(欄字母, 值), ...], ...]；只用標準函式庫讀指定工作表。"""
-    z = zipfile.ZipFile(io.BytesIO(data))
-    ss = [re.sub(r"<[^>]+>", "", s) for s in re.findall(r"<si>(.*?)</si>", z.read("xl/sharedStrings.xml").decode(), re.S)]
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        ss = [re.sub(r"<[^>]+>", "", s) for s in re.findall(r"<si>(.*?)</si>", z.read("xl/sharedStrings.xml").decode("utf-8"), re.S)]
+        sheet_xml = z.read(f"xl/worksheets/sheet{sheet}.xml").decode("utf-8")
     rows = []
-    for r in re.findall(r"<row[^>]*>(.*?)</row>", z.read(f"xl/worksheets/sheet{sheet}.xml").decode(), re.S):
+    for r in re.findall(r"<row[^>]*>(.*?)</row>", sheet_xml, re.S):
         cells = []
         for ref, attrs, v in re.findall(r'<c r="([A-Z]+)\d+"([^>]*)>(?:<f>.*?</f>)?<v>([^<]*)</v>', r, re.S):
             cells.append((ref, ss[int(v)] if 't="s"' in attrs else v))
@@ -40,14 +42,24 @@ def xlsx_rows(data, sheet):
     return rows
 
 
+def _to_float(val):
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def parse(rows, match):
-    col = next(c for r in rows for c, v in r if match(v))
+    col = next((c for r in rows for c, v in r if match(v)), None)
+    if col is None:
+        raise ValueError("找不到符合條件的價格欄位")
     out = {}
     for r in rows:
         d = dict(r)
         period = next((v for v in d.values() if re.fullmatch(r"\d{4}/\d{2}", v)), None)
-        if period and col in d and float(d[col]):
-            out[period.replace("/", "-")] = round(float(d[col]), 4)
+        val = _to_float(d.get(col))
+        if period and val:
+            out[period.replace("/", "-")] = round(val, 4)
     if not out:
         raise ValueError("找不到逐月價格")
     return out
@@ -58,15 +70,17 @@ def main():
     files = {}
     for table, sheet, match, fname in SERIES:
         if table not in files:
-            path = re.search(rf"/api/files/m_{table}[^\"]*?\.xlsx", page).group(0)
-            files[table] = get(ROOT + urllib.parse.quote(path))
+            m = re.search(rf"/api/files/m_{table}[^\"]*?\.xlsx", page)
+            if not m:
+                raise ValueError(f"在月報列表找不到表 {table} 的 xlsx 連結")
+            files[table] = get(ROOT + urllib.parse.quote(m.group(0)))
         new = parse(xlsx_rows(files[table], sheet), match)
         out = DATA / fname
-        old = {x["d"]: x["p"] for x in json.loads(out.read_text())} if out.exists() else {}
+        old = {x["d"]: x["p"] for x in json.loads(out.read_text(encoding="utf-8"))} if out.exists() else {}
         old.update(new)
         rows = [{"d": d, "p": p} for d, p in sorted(old.items())]
         DATA.mkdir(exist_ok=True)
-        out.write_text(json.dumps(rows, separators=(",", ":")).replace("},{", "},\n{") + "\n")
+        out.write_text(json.dumps(rows, separators=(",", ":")).replace("},{", "},\n{") + "\n", encoding="utf-8")
         print(fname, len(rows), rows[-1])
 
 

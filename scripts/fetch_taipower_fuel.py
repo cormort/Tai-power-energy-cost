@@ -21,15 +21,19 @@ SERIES = {
 
 def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    return json.loads(urllib.request.urlopen(req, timeout=60).read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def parse(resp, names, unit):
     cols = {c["name"]: c for c in resp["data"]}
     for n in names:
-        assert cols[n]["unit"] == unit, (n, cols[n]["unit"])
+        if n not in cols:
+            raise ValueError(f"能源署回應缺少欄位：{n}")
+        if cols[n]["unit"] != unit:
+            raise ValueError(f"欄位 {n} 單位變更：預期 {unit}，實得 {cols[n]['unit']}")
     dates = cols["日期"]["values"]
-    return [{"d": "%d-%s" % (int(s[:3]) + 1911, s[4:6]), "q": round(sum(cols[n]["values"][i] for n in names))}
+    return [{"d": "%d-%s" % (int(s[:3]) + 1911, s[4:6]), "q": round(sum((cols[n]["values"][i] or 0) for n in names))}
             for i, s in enumerate(dates)]
 
 
@@ -40,7 +44,7 @@ def main():
                f"&unit=0&selection1=t&selection2={codes.replace(',', '%2C')}")
         rows = parse(get(url), names, unit)
         DATA.mkdir(exist_ok=True)
-        (DATA / fname).write_text(json.dumps(rows, separators=(",", ":")).replace("},{", "},\n{") + "\n")
+        (DATA / fname).write_text(json.dumps(rows, separators=(",", ":")).replace("},{", "},\n{") + "\n", encoding="utf-8")
         print(fname, len(rows), rows[-1])
 
 

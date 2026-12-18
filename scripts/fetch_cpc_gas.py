@@ -16,7 +16,10 @@ def parse(html):
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
         c = [re.sub(r"<[^>]+>|&nbsp;", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
         if len(c) > 10 and c[1] == "102F 0100400" and (c[6] or c[10]):
-            y, m, d = map(int, c[0].split("/"))
+            parts = c[0].split("/")
+            if len(parts) != 3:
+                continue
+            y, m, d = map(int, parts)
             adj[(y, m, d)] = float(c[6] or c[10])
     if not adj:
         raise ValueError("找不到電業用戶牌價")
@@ -39,12 +42,14 @@ def monthly(adj, until):
 
 def main():
     req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
-    adj = parse(urllib.request.urlopen(req, timeout=60).read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        html = resp.read().decode("utf-8")
+    adj = parse(html)
     # 當月未調價時歷史表不會新增列，仍延伸到本月（沿用上次牌價）
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     rows = monthly(adj, max(max(adj)[:2], (now.year, now.month)))
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{") + "\n")
+    OUT.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).replace("},{", "},\n{") + "\n", encoding="utf-8")
     print(len(rows), rows[-1])
 
 
